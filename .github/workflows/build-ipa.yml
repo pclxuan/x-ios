@@ -1,0 +1,62 @@
+name: Build X iOS IPA
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-14
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Toolchain info
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+
+      - name: Compile native app
+        run: |
+          set -e
+          APP="build/Payload/X.app"
+          mkdir -p "$APP"
+          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          xcrun --sdk iphoneos swiftc \
+            -target arm64-apple-ios15.0 \
+            -sdk "$SDK" \
+            -O \
+            -module-name X \
+            -o "$APP/X" \
+            Sources/main.swift Sources/AppDelegate.swift Sources/WebViewController.swift Sources/ImageViewerController.swift \
+            -framework UIKit -framework WebKit -framework PhotosUI -framework Photos -framework AudioToolbox
+          cp Resources/Info.plist "$APP/Info.plist"
+          lipo -info "$APP/X"
+          ls -la "$APP"
+
+      - name: Package unsigned IPA
+        run: |
+          set -e
+          cd build
+          zip -qry X-unsigned.ipa Payload
+          ls -lh X-unsigned.ipa
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: X-ipa
+          path: build/X-unsigned.ipa
+          retention-days: 30
+
+      - name: Publish IPA to Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.1.0
+          name: X iOS 1.1.0
+          body: 自动构建的未签名 IPA，用 Sideloadly / AltStore 自签安装。
+          files: build/X-unsigned.ipa
+          fail_on_unmatched_files: true
